@@ -1,0 +1,37 @@
+{
+  "name": "allcompress-deps",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "name": "libvips",
+      "default-features": false,
+      "features": [
+        "jpeg",
+        "png",
+        "webp",
+        "tiff",
+        "heif",
+        "nsgif",
+        "exif",
+        "lcms",
+        "zlib"
+      ]
+    },
+    {
+      "name": "ffmpeg",
+      "default-features": false,
+      "features": [
+        "avcodec",
+        "avformat",
+        "avfilter",
+        "swresample",
+        "swscale",
+        "ffmpeg",
+        "gpl",
+        "x264",
+        "zlib",
+        "dav1d"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[package]
+name = "allcompress"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[build-dependencies]
+pkg-config = "0.3"
+
+[profile.release]
+lto = true
+strip = true

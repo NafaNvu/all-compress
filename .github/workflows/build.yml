@@ -1,0 +1,84 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+env:
+  VCPKG_COMMIT: f340c0b096b6ae59d4f6fbe745286a5dcad82762
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alat build
+        run: sudo apt-get update && sudo apt-get install -y nasm pkg-config autoconf autoconf-archive automake libtool ninja-build bison flex gettext
+      - name: Cache library native
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/vcpkg
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ hashFiles('android-deps/**') }}
+          restore-keys: vcpkg-
+      - name: Build FFmpeg, libvips, libheif, libwebp, libjpeg-turbo (pertama kali lama)
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          git clone -q https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout -q "$VCPKG_COMMIT"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          "$RUNNER_TEMP/vcpkg/vcpkg" install --triplet arm64-android \
+            --x-manifest-root=android-deps --x-install-root="$PWD/vcpkg_installed" \
+            --overlay-ports=android-deps/ports --overlay-triplets=android-deps/triplets
+      - name: Simpan cache library
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/vcpkg
+          key: ${{ steps.cache.outputs.cache-primary-key }}-${{ github.run_id }}
+      - name: Simpan log kalau gagal
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcpkg-logs
+          path: ${{ runner.temp }}/vcpkg/buildtrees/**/*.log
+      - name: Build mesin Rust
+        run: |
+          rustup target add aarch64-linux-android
+          BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang"
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_LIBDIR="$PWD/vcpkg_installed/arm64-android/lib/pkgconfig"
+          cargo build --manifest-path rust/Cargo.toml --release --target aarch64-linux-android
+          OUT=app/src/main/jniLibs/arm64-v8a
+          mkdir -p $OUT
+          cp rust/target/aarch64-linux-android/release/liballcompress.so $OUT/
+          # FFmpeg dikemas sebagai "lib" supaya Android mengizinkannya dijalankan
+          cp vcpkg_installed/arm64-android/tools/ffmpeg/ffmpeg $OUT/libffmpeg.so
+          "$BIN/llvm-strip" $OUT/*.so
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AllCompress-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Rilis GitHub
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          APK="AllCompress-$VERSION.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" --clobber
+          else
+            gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "All Compress $VERSION" \
+              --notes "Rilis awal. Android 10+, arm64. APK ditandatangani dengan kunci debug."
+          fi
