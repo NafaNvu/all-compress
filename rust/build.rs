@@ -6,8 +6,9 @@ fn main() {
         .probe("vips")
         .expect("libvips tidak ditemukan (cek PKG_CONFIG_LIBDIR)");
     if android {
-        for lib in ["c++_static", "c++abi"] {
-            println!("cargo:rustc-link-lib=static={lib}");
+        // Lewat linker (clang NDK) supaya lokasi libc++ ditemukan otomatis.
+        for lib in ["-lc++_static", "-lc++abi"] {
+            println!("cargo:rustc-link-arg={lib}");
         }
         println!("cargo:rustc-link-arg=-Wl,--no-undefined");
         println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
