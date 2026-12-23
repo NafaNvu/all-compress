@@ -86,7 +86,7 @@ jobs:
           APK="AllCompress-$VERSION.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" "$APK" --clobber
+            echo "Rilis v$VERSION sudah ada; naikkan versionName untuk rilis baru."
           else
             gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "All Compress $VERSION" \
               --notes "Rilis awal. Android 10+, arm64. APK ditandatangani dengan kunci debug."
