@@ -6,10 +6,8 @@ fn main() {
         .probe("vips")
         .expect("libvips tidak ditemukan (cek PKG_CONFIG_LIBDIR)");
     if android {
-        // Lewat linker (clang NDK) supaya lokasi libc++ ditemukan otomatis.
-        for lib in ["-lc++_static", "-lc++abi"] {
-            println!("cargo:rustc-link-arg={lib}");
-        }
+        // Library C++ (libheif, aom) memakai libc++_shared.so yang ikut dikemas di APK.
+        println!("cargo:rustc-link-arg=-lc++_shared");
         println!("cargo:rustc-link-arg=-Wl,--no-undefined");
         println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
     }
