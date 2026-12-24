@@ -12,9 +12,11 @@ unduh artifact `AllCompress-apk`. Build pertama lama karena semua library native
 - `android-deps/` library native via vcpkg (libjpeg-turbo, libwebp, libheif + libde265 + aom, x264)
 
 ## Format
-- Masuk: format video yang dikenal FFmpeg; JPEG, PNG, WebP, GIF, TIFF, HEIC, AVIF, lalu BMP dan lainnya lewat FFmpeg.
-- Keluar: video MP4 (H.264 + AAC); foto JPEG, WebP, atau AVIF. GIF/WebP animasi hanya ke WebP.
-- Belum: RAW kamera (DNG/CR2/NEF), SVG, keluaran HEIC.
+- Foto masuk: JPEG, PNG/APNG, GIF, WebP, AVIF, HEIC/HEIF, BMP, TIFF, JXR, JPEG 2000, JXL, PSD/PSB, AI (berbasis PDF), SVG, ICO/CUR/ICNS, TGA, DDS, EXR, HDR, IFF, PNM/PFM, PCX, WBMP, XBM, XPM, RAW kamera (LibRaw).
+- Foto keluar: JPEG, WebP, AVIF. Animasi keluar WebP.
+- Video masuk: format yang dikenal FFmpeg. Audio saja (mis. F4A, M4A, OGG) jadi M4A.
+- Video keluar: MP4 (H.264 + AAC).
+- Belum: MNG, BRAW, EPS tanpa pratinjau TIFF, AI non-PDF. MOI hanya metadata (bukan video). DIB tanpa header file, R3D, dan sebagian RAW langka tergantung dukungan library.
 
 ## Lisensi
 FFmpeg di sini dibangun dengan x264 (GPL), jadi APK yang disebarkan harus mengikuti GPL.

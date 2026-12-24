@@ -103,6 +103,33 @@
     },
     "nsgif": {
       "description": "Baca GIF"
+    },
+    "raw": {
+      "description": "Foto RAW",
+      "dependencies": [
+        "libraw"
+      ]
+    },
+    "jpeg-xl": {
+      "description": "JPEG XL",
+      "dependencies": [
+        "libjxl"
+      ]
+    },
+    "openjpeg": {
+      "description": "JPEG 2000",
+      "dependencies": [
+        "openjpeg"
+      ]
+    },
+    "radiance": {
+      "description": "HDR"
+    },
+    "ppm": {
+      "description": "PPM/PFM"
+    },
+    "analyze": {
+      "description": "Analyze"
     }
   }
 }

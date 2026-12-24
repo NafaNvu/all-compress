@@ -66,6 +66,14 @@ fn pages(path: &str) -> Result<i32, String> {
     }
 }
 
+/// Animasi (GIF/WebP/JXL dengan banyak frame)?
+pub fn is_animated(input: &Path) -> bool {
+    init();
+    let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "gif" | "webp" | "jxl")
+        && input.to_str().and_then(|p| pages(p).ok()).is_some_and(|n| n > 1)
+}
+
 /// `max_side` 0 = ukuran asli. `save_opts` contoh: "[Q=80]".
 pub fn convert(input: &Path, output: &Path, max_side: u32, save_opts: &str) -> Result<(), String> {
     init();
@@ -73,11 +81,8 @@ pub fn convert(input: &Path, output: &Path, max_side: u32, save_opts: &str) -> R
     let mut src = input.to_str().ok_or("path bukan UTF-8")?.to_string();
     let n = pages(&src)?;
     let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let animated = n > 1 && (ext == "gif" || ext == "webp");
+    let animated = n > 1 && matches!(ext.as_str(), "gif" | "webp" | "jxl");
     if animated {
-        if output.extension().and_then(|e| e.to_str()) != Some("webp") {
-            return Err("gambar animasi hanya bisa disimpan sebagai WebP".into());
-        }
         src.push_str("[n=-1]");
     }
     let limit = if max_side == 0 { NO_LIMIT } else { max_side.min(NO_LIMIT as u32) as c_int };

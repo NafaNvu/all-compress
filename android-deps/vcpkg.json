@@ -14,7 +14,12 @@
         "nsgif",
         "exif",
         "lcms",
-        "zlib"
+        "zlib",
+        "raw",
+        "jpeg-xl",
+        "openjpeg",
+        "radiance",
+        "ppm"
       ]
     },
     {
@@ -30,8 +35,10 @@
         "gpl",
         "x264",
         "zlib",
-        "dav1d"
+        "dav1d",
+        "webp"
       ]
-    }
+    },
+    "jxrlib"
   ]
 }

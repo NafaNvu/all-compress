@@ -1,7 +1,7 @@
 //! Jembatan JNI ke nafa.nekolabs.compressbkp.NativeEngine.
-use crate::{compress, ImageFormat, Request};
+use crate::{compress, ImageFormat, Mode, Request};
 use jni::objects::{JClass, JObject, JString, JValue};
-use jni::sys::{jboolean, jint, jstring};
+use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 use std::path::PathBuf;
 
@@ -16,8 +16,9 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
     _class: JClass<'l>,
     ffmpeg: JString<'l>,
     input: JString<'l>,
+    name: JString<'l>,
     output_dir: JString<'l>,
-    is_video: jboolean,
+    mode: jint,
     quality: jint,
     max_size: jint,
     image_format: jint,
@@ -27,11 +28,18 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
         let ffmpeg = text(&mut env, &ffmpeg)?;
         let input = text(&mut env, &input)?;
         let output_dir = text(&mut env, &output_dir)?;
+        let name = text(&mut env, &name)?.to_string_lossy().into_owned();
         let request = Request {
             ffmpeg: &ffmpeg,
             input: &input,
+            name: &name,
             output_dir: &output_dir,
-            is_video: is_video != 0,
+            mode: match mode {
+                1 => Mode::Video,
+                2 => Mode::PreviewImage,
+                3 => Mode::PreviewVideo,
+                _ => Mode::Image,
+            },
             quality: quality.clamp(1, 100) as u8,
             max_size: max_size.max(0) as u32,
             image_format: ImageFormat::from_id(image_format),

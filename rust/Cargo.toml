@@ -1,6 +1,6 @@
 [package]
 name = "allcompress"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 
 [lib]
@@ -9,7 +9,13 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
+[dependencies]
+resvg = "0.45"
+icns = "0.3"
+flate2 = "1"
+
 [build-dependencies]
+cc = "1"
 pkg-config = "0.3"
 
 [profile.release]
