@@ -1,4 +1,4 @@
-# All Compress (`nafa.nekolabs.compressbkp`)
+# All Compress
 
 Kompres foto dan video di Android (arm64, Android 10+).
 
