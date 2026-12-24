@@ -153,6 +153,11 @@ pub fn input_args(input: &Path, original_name: &str) -> Result<Vec<OsString>, St
 
 pub(crate) fn base(ffmpeg: &Path) -> Command {
     let mut c = Command::new(ffmpeg);
+    // Program yang dijalankan dari folder app tidak otomatis mencari library di sana
+    // (libc++_shared.so), jadi lokasinya diberikan lewat LD_LIBRARY_PATH.
+    if let Some(dir) = ffmpeg.parent().filter(|d| !d.as_os_str().is_empty()) {
+        c.env("LD_LIBRARY_PATH", dir);
+    }
     c.args(["-hide_banner", "-nostdin", "-y"]);
     c
 }
