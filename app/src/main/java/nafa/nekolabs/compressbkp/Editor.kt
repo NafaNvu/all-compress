@@ -78,7 +78,7 @@ private class Editor(
     private val options = activity.column()
     private val refresh = Runnable { render() }
 
-    fun show() = with(activity) {
+    fun show(): Unit = with(activity) {
         val root = column().apply { setBackgroundColor(Ui.background); fitsSystemWindows = true }
         val bar = row().apply { setPadding(dp(16), dp(12), dp(16), dp(8)) }
         val title = column()
@@ -285,13 +285,13 @@ private class Editor(
         }
     }
 
-    private fun apply(value: Settings) {
+    private fun apply(value: Settings): Unit {
         settings = value
         buildOptions()
         changed()
     }
 
-    private fun choose(resolution: Resolution) {
+    private fun choose(resolution: Resolution): Unit {
         when (resolution.label) {
             "Target ukuran…" -> askNumber("Target ukuran (MB)") {
                 apply(settings.copy(resolution = Resolution("Target ${it} MB", targetMb = it)))
@@ -329,7 +329,7 @@ private class Editor(
         label(value, 13f, Ui.muted, true).apply { setPadding(0, dp(12), 0, dp(6)) }
     }
 
-    private fun buildOptions() = with(activity) {
+    private fun buildOptions(): Unit = with(activity) {
         options.removeAllViews()
         val shownQuality = settings.resolution.forcedQuality.takeIf { it > 0 } ?: settings.quality
         val quality = title("Kualitas: $shownQuality")
@@ -418,7 +418,7 @@ private class Editor(
 
     private var customMode = 0
 
-    private fun buildCustom() = with(activity) {
+    private fun buildCustom(): Unit = with(activity) {
         options.addView(chips(listOf("Ukuran", "Persen", "Batas"), customMode) {
             customMode = it
             buildOptions()
