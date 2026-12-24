@@ -4,7 +4,7 @@ use std::path::Path;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     // cli <input> <outdir> <mode 0..5> <"kunci=nilai;...">
-    let modes = [Mode::Image, Mode::Video, Mode::PreviewImage, Mode::PreviewVideo, Mode::Info, Mode::SampleVideo];
+    let modes = [Mode::Image, Mode::Video, Mode::PreviewImage, Mode::PreviewVideo, Mode::Info, Mode::SampleVideo, Mode::Merge, Mode::Metrics, Mode::Metadata];
     let req = Request {
         ffmpeg: Path::new("ffmpeg"),
         input: Path::new(&a[1]),

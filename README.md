@@ -22,5 +22,10 @@ unduh artifact `AllCompress-apk`. Build pertama lama karena semua library native
 Preset video dan foto, rasio 16:9 / 4:3 / 1:1 / 9:16 / 3:2, custom (ukuran, persen, batas maksimum/minimum), dan mode Auto
 (termasuk target ukuran dan bitrate). Preview langsung: foto hasil jadi, video cuplikan 3 detik.
 
+## Pengaturan (0.0.4)
+Tema terang/gelap/sistem, codec video (H.264, H.265, AV1, VP8, VP9, MPEG-4, MPEG-2, ProRes, DNxHR, salin), mode CRF/CBR/ABR/target/two-pass/lossless,
+encoder hardware, potong/crop/putar/balik/stabilisasi/gabung, pengaturan audio, format foto, hapus metadata, watermark, warna, info media + PSNR/SSIM.
+Belum ada: VMAF, batch rename file asli, hapus latar berbasis AI.
+
 ## Lisensi
 FFmpeg di sini dibangun dengan x264 (GPL), jadi APK yang disebarkan harus mengikuti GPL.

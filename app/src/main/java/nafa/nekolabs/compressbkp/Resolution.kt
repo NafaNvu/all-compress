@@ -31,16 +31,54 @@ data class Settings(
     val resolution: Resolution = Resolution(),
     val fit: Int = Resolution.INSIDE,
     val upscale: Boolean = false,
+    /** Opsi lain (codec, audio, suntingan) dengan kunci yang sama seperti di mesin Rust. */
+    val extra: Map<String, String> = emptyMap(),
 ) {
+    fun get(key: String) = extra[key] ?: ""
+
+    fun with(key: String, value: String) =
+        copy(extra = if (value.isEmpty()) extra - key else extra + (key to value))
+
     /** Format "kunci=nilai;..." yang dibaca mesin Rust. */
-    fun options(): String {
+    fun options(more: Map<String, String> = emptyMap()): String {
         val r = resolution
-        return listOf(
+        val base = mapOf<String, Any>(
             "q" to if (r.forcedQuality > 0) r.forcedQuality else quality,
             "fmt" to imageFormat, "kind" to r.kind, "w" to r.width, "h" to r.height, "pct" to r.percent,
             "fit" to (r.forcedFit ?: fit), "up" to if (upscale) 1 else 0,
             "orient" to if (r.followOrientation) 1 else 0, "min" to r.minSide, "kbps" to r.kbps, "mb" to r.targetMb,
-        ).joinToString(";") { "${it.first}=${it.second}" }
+        )
+        val all = base + extra.filter { (k, v) -> k != "wmtext" && v.isNotEmpty() } + more
+        return all.entries.joinToString(";") { "${it.key}=${it.value}" }
+    }
+
+    fun save(): String {
+        val r = resolution
+        val fields = mapOf<String, Any>(
+            "quality" to quality, "format" to imageFormat, "fit" to fit, "upscale" to upscale,
+            "r.label" to r.label, "r.kind" to r.kind, "r.w" to r.width, "r.h" to r.height, "r.pct" to r.percent,
+            "r.orient" to r.followOrientation, "r.min" to r.minSide, "r.kbps" to r.kbps, "r.mb" to r.targetMb,
+            "r.q" to r.forcedQuality, "r.fit" to (r.forcedFit ?: -1),
+        )
+        val json = org.json.JSONObject()
+        fields.forEach { (k, v) -> json.put(k, v.toString()) }
+        extra.forEach { (k, v) -> json.put("x.$k", v) }
+        return json.toString()
+    }
+
+    companion object {
+        fun load(text: String?): Settings = runCatching {
+            val j = org.json.JSONObject(text!!)
+            fun int(k: String) = j.getString(k).toInt()
+            val resolution = Resolution(
+                j.getString("r.label"), int("r.kind"), int("r.w"), int("r.h"), int("r.pct"),
+                j.getString("r.orient").toBoolean(), int("r.min"), int("r.kbps"), j.getString("r.mb").toFloat(),
+                int("r.q"), int("r.fit").takeIf { it >= 0 },
+            )
+            val extra = j.keys().asSequence().filter { it.startsWith("x.") }
+                .associate { it.removePrefix("x.") to j.getString(it) }
+            Settings(int("quality"), int("format"), resolution, int("fit"), j.getString("upscale").toBoolean(), extra)
+        }.getOrDefault(Settings())
     }
 }
 

@@ -40,14 +40,41 @@ object Engine {
 
     fun call(
         context: Context, item: Item, input: File, work: File, mode: Int, settings: Settings,
-        listener: ProgressListener,
+        listener: ProgressListener, more: Map<String, String> = emptyMap(),
     ): String {
+        val extra = more.toMutableMap()
+        Prefs.init(context)
+        if (Prefs.int("threads") > 0) extra["threads"] = Prefs.int("threads").toString()
+        if (Prefs.flag("hwdec")) extra["hwdec"] = "1"
+        if (Prefs.flag("lowram")) extra["lowram"] = "1"
+        if (Prefs.flag("powersave")) {
+            extra["threads"] = "2"
+            extra["speed"] = "cepat"
+        }
+        val mark = settings.get("wmtext")
+        if (mark.isNotBlank()) extra["wm"] = watermark(mark, work).path
         val result = NativeEngine.compress(
             File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so").path,
-            input.path, item.name, work.path, mode, settings.options(), listener,
+            input.path, item.name, work.path, mode, settings.options(extra), listener,
         )
         if (!result.startsWith("OK:")) error(result.removePrefix("ERR:"))
         return result.removePrefix("OK:")
+    }
+
+    /** Teks watermark dirender Android (mendukung semua huruf), lalu ditempel oleh mesin. */
+    private fun watermark(text: String, dir: File): File {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 96f
+            isFakeBoldText = true
+            setShadowLayer(6f, 3f, 3f, Color.argb(200, 0, 0, 0))
+        }
+        val width = (paint.measureText(text).toInt() + 24).coerceIn(32, 4096)
+        val bitmap = Bitmap.createBitmap(width, 130, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).drawText(text, 12f, 98f, paint)
+        val file = File(dir, "wm.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file
     }
 
     private fun renderPdf(pdf: File, png: File): File {

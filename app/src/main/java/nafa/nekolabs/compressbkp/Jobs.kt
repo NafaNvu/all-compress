@@ -25,6 +25,9 @@ object Jobs {
     var queueSettings = Settings()
     @Volatile var running = false
     @Volatile var cancelled = false
+    @Volatile var paused = false
+    /** true = gabungkan semua video di antrean menjadi satu. */
+    var merge = false
     @Volatile var summary = ""
 
     fun list(video: Boolean) = if (video) videos else photos

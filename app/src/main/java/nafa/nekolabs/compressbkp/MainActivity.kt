@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var header: LinearLayout
     private lateinit var tabs: LinearLayout
     private lateinit var start: TextView
+    private lateinit var pause: TextView
+    private var filter = 0
     private lateinit var summary: TextView
     private val adapter = Adapter()
     private val handler = Handler(Looper.getMainLooper())
@@ -52,6 +54,8 @@ class MainActivity : Activity() {
             }
             summary.text = Jobs.summary
             summary.visibility = if (Jobs.summary.isEmpty()) View.GONE else View.VISIBLE
+            pause.visibility = if (Jobs.running) View.VISIBLE else View.GONE
+            pause.text = if (Jobs.paused) "Lanjutkan" else "Jeda"
             start.text = when {
                 Jobs.running -> "Batalkan"
                 Jobs.list(videoTab).isEmpty() -> if (videoTab) "Pilih video" else "Pilih foto"
@@ -62,7 +66,12 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Ui.load(this)
+        setTheme(Ui.theme)
         super.onCreate(savedInstanceState)
+        videoTab = savedInstanceState?.getBoolean("video") ?: true
+        // bersihkan sisa file sementara
+        if (!Jobs.running) java.io.File(cacheDir, "work").deleteRecursively()
         window.lightBars()
 
         val root = column().apply { setBackgroundColor(Ui.background); fitsSystemWindows = true }
@@ -80,7 +89,14 @@ class MainActivity : Activity() {
         summary = label("", 13f, Ui.success).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) }
         root.addView(summary)
         start = button("", gradient()) { toggle() }
-        root.addView(start, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(10), dp(16), dp(10)) })
+        pause = button("Jeda", round(Ui.chip)) {
+            Jobs.paused = !Jobs.paused
+            NativeEngine.setPaused(Jobs.paused)
+        }
+        val controls = row().apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
+        controls.addView(pause, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        controls.addView(start, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(controls)
         tabs = row().apply { setBackgroundColor(Ui.card); setPadding(dp(8), dp(8), dp(8), dp(8)) }
         root.addView(tabs)
         setContentView(root)
@@ -88,6 +104,82 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
         build()
         if (savedInstanceState == null) receive(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("video", videoTab)
+    }
+
+    private fun visible(): List<Item> = Jobs.list(videoTab).filter {
+        when (filter) {
+            1 -> it.state == State.WAITING
+            2 -> it.state == State.DONE
+            3 -> it.state == State.FAILED
+            else -> true
+        }
+    }
+
+    private fun sortAndFilter() {
+        val names = arrayOf(
+            "Urutkan: nama", "Urutkan: ukuran terbesar", "Urutkan: jenis file",
+            "Tampilkan: semua", "Tampilkan: menunggu", "Tampilkan: selesai", "Tampilkan: gagal",
+        )
+        android.app.AlertDialog.Builder(this).setItems(names) { _, which ->
+            val list = Jobs.list(videoTab)
+            if (!Jobs.running) when (which) {
+                0 -> list.sortBy { it.name.lowercase() }
+                1 -> list.sortByDescending { it.size }
+                2 -> list.sortBy { it.extension }
+            }
+            if (which >= 3) filter = which - 3
+            adapter.notifyDataSetChanged()
+        }.show()
+    }
+
+    private fun mergeVideos() {
+        if (Jobs.running) return
+        if (Jobs.videos.size < 2) {
+            Toast.makeText(this, "Tambahkan minimal 2 video", Toast.LENGTH_SHORT).show()
+            return
+        }
+        launch(true)
+    }
+
+    private fun launch(merge: Boolean) {
+        val items = Jobs.list(videoTab)
+        items.forEach { it.state = State.WAITING; it.message = ""; it.result = null }
+        filter = 0
+        Jobs.merge = merge
+        Jobs.queue = items.toList()
+        Jobs.queueSettings = Jobs.settings(videoTab)
+        startForegroundService(Intent(this, CompressService::class.java))
+    }
+
+    private fun pickFolder() {
+        if (!Jobs.running) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4)
+    }
+
+    /** Semua file dengan format yang cocok di dalam folder (tanpa subfolder). */
+    private fun addFolder(tree: Uri) {
+        val video = videoTab
+        thread {
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
+            )
+            val uris = mutableListOf<Uri>()
+            val allowed = if (video) Formats.video else Formats.photo
+            runCatching {
+                contentResolver.query(children, arrayOf("document_id", "_display_name"), null, null, null)?.use {
+                    while (it.moveToNext()) {
+                        if (it.getString(1).substringAfterLast('.', "").lowercase() in allowed) {
+                            uris.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0)))
+                        }
+                    }
+                }
+            }
+            runOnUiThread { add(uris, video) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -130,7 +222,8 @@ class MainActivity : Activity() {
         val titles = column()
         titles.addView(label(if (videoTab) "Kompres Video" else "Kompres Foto", 24f, Ui.accent, true))
         titles.addView(label("All Compress · diproses di HP", 13f, Ui.muted))
-        top.addView(titles)
+        top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(button("⚙", round(Ui.chip)) { showSettings { recreate() } })
         header.addView(top)
 
         val panel = column().apply {
@@ -161,6 +254,16 @@ class MainActivity : Activity() {
         )
         header.addView(actions)
 
+        val more = row().apply { setPadding(0, 0, 0, dp(4)) }
+        fun extra(text: String, onClick: () -> Unit) = more.addView(
+            button(text, round(Ui.card), onClick),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), dp(4), dp(2), 0) },
+        )
+        extra("Folder") { pickFolder() }
+        extra("Urut/saring") { sortAndFilter() }
+        if (videoTab) extra("Gabung") { mergeVideos() }
+        header.addView(more)
+
         tabs.removeAllViews()
         for ((name, isVideo) in listOf("▶  Video" to true, "▣  Foto" to false)) {
             val active = isVideo == videoTab
@@ -182,8 +285,8 @@ class MainActivity : Activity() {
     }
 
     private inner class Adapter : BaseAdapter() {
-        override fun getCount() = Jobs.list(videoTab).size
-        override fun getItem(position: Int) = Jobs.list(videoTab)[position]
+        override fun getCount() = visible().size
+        override fun getItem(position: Int) = visible()[position]
         override fun getItemId(position: Int) = position.toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
@@ -194,6 +297,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 clickableBackground(round(Ui.card))
                 setOnClickListener { if (item.result != null) showPreview(item) else edit(item) }
+                setOnLongClickListener { showInfo(item); true }
             }
             val line = row()
 
@@ -269,7 +373,17 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != 1 || resultCode != RESULT_OK || data == null) return
+        if (resultCode != RESULT_OK || data == null) return
+        val tree = data.data
+        if (requestCode == REQUEST_OUTPUT_FOLDER && tree != null) {
+            contentResolver.takePersistableUriPermission(
+                tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            Prefs.put("output", tree.toString())
+            showSettings { recreate() }
+        }
+        if (requestCode == 4 && tree != null) addFolder(tree)
+        if (requestCode != 1) return
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri }
         else listOfNotNull(data.data)
@@ -321,13 +435,11 @@ class MainActivity : Activity() {
     private fun toggle() {
         if (Jobs.running) {
             Jobs.cancelled = true
+            Jobs.paused = false
+            NativeEngine.setPaused(false)
             return
         }
-        val items = Jobs.list(videoTab)
-        if (items.isEmpty()) return pick()
-        items.forEach { it.state = State.WAITING; it.message = ""; it.result = null }
-        Jobs.queue = items.toList()
-        Jobs.queueSettings = Jobs.settings(videoTab)
-        startForegroundService(Intent(this, CompressService::class.java))
+        if (Jobs.list(videoTab).isEmpty()) return pick()
+        launch(false)
     }
 }

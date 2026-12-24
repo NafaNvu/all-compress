@@ -1,6 +1,6 @@
 [package]
 name = "allcompress"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2021"
 
 [lib]
@@ -13,6 +13,7 @@ jni = "0.21"
 resvg = "0.45"
 icns = "0.3"
 flate2 = "1"
+libc = "0.2"
 
 [build-dependencies]
 cc = "1"

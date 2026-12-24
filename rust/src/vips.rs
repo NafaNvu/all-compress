@@ -21,10 +21,12 @@ const NO_LIMIT: c_int = 10_000_000; // VIPS_MAX_COORD
 extern "C" {
     fn vips_init(argv0: *const c_char) -> c_int;
     fn vips_cache_set_max(max: c_int);
+    fn vips_concurrency_set(threads: c_int);
     fn vips_image_new_from_file(name: *const c_char, ...) -> *mut VipsImage;
     fn vips_image_get_width(image: *mut VipsImage) -> c_int;
     fn vips_image_get_height(image: *mut VipsImage) -> c_int;
     fn vips_image_get_orientation(image: *mut VipsImage) -> c_int;
+    fn vips_image_hasalpha(image: *mut VipsImage) -> c_int;
     fn vips_image_get_page_height(image: *mut VipsImage) -> c_int;
     fn vips_image_get_n_pages(image: *mut VipsImage) -> c_int;
     fn vips_thumbnail(filename: *const c_char, out: *mut *mut VipsImage, width: c_int, ...) -> c_int;
@@ -81,6 +83,26 @@ pub fn is_animated(input: &Path) -> bool {
     let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     matches!(ext.as_str(), "gif" | "webp" | "jxl")
         && input.to_str().and_then(|p| pages(p).ok()).is_some_and(|n| n > 1)
+}
+
+pub fn has_alpha(input: &Path) -> bool {
+    init();
+    let Some(Ok(p)) = input.to_str().map(cstr) else { return false };
+    unsafe {
+        let img = vips_image_new_from_file(p.as_ptr(), ptr::null::<c_char>());
+        if img.is_null() {
+            last_error();
+            return false;
+        }
+        let img = Image(img);
+        vips_image_hasalpha(img.0) != 0
+    }
+}
+
+/// Batas thread libvips (0 = otomatis).
+pub fn set_threads(threads: u32) {
+    init();
+    unsafe { vips_concurrency_set(threads.min(64) as c_int) }
 }
 
 /// Ukuran (lebar, tinggi) setelah rotasi EXIF; untuk animasi ukuran satu frame.

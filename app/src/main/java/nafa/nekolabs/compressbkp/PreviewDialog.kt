@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 
 /** Preview layar penuh: file asli dan hasil kompres. */
 fun Activity.showPreview(item: Item) {
-    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+    val dialog = Dialog(this, Ui.theme)
     val root = column().apply { setBackgroundColor(Ui.background); setPadding(dp(16), dp(32), dp(16), dp(16)) }
     val stage = FrameLayout(this)
     val note = label("", 13f, Ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
@@ -38,7 +38,7 @@ fun Activity.showPreview(item: Item) {
             val bitmap = Thumbs.get(this, item) { image.setImageBitmap(Thumbs.get(this, item) {}) }
             image.setImageBitmap(bitmap)
         }
-        val playable = if (isResult) !item.resultMime.startsWith("image/") else item.isVideo
+        val playable = if (isResult) item.resultMime.startsWith("video/") || item.resultMime.startsWith("audio/") else item.isVideo
         if (playable) {
             val video = VideoView(this)
             stage.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -83,6 +83,7 @@ fun Activity.showPreview(item: Item) {
     item.result?.let { result ->
         addButton("Asli") { show(item.uri, false) }
         addButton("Hasil") { show(result, true) }
+        addButton("Info") { showInfo(item) }
         addButton("Bagikan") {
             val send = Intent(Intent.ACTION_SEND).setType(item.resultMime)
                 .putExtra(Intent.EXTRA_STREAM, result)

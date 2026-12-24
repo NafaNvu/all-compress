@@ -39,6 +39,9 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
                 3 => Mode::PreviewVideo,
                 4 => Mode::Info,
                 5 => Mode::SampleVideo,
+                6 => Mode::Merge,
+                7 => Mode::Metrics,
+                8 => Mode::Metadata,
                 _ => Mode::Image,
             },
             options: Options::parse(&options),
@@ -55,4 +58,13 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
         Err(_) => "ERR:mesin kompresi crash".to_string(),
     };
     env.new_string(message).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_setPaused<'l>(
+    _env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    paused: jni::sys::jboolean,
+) {
+    crate::video::PAUSED.store(paused != 0, std::sync::atomic::Ordering::Relaxed);
 }

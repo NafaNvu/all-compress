@@ -3,6 +3,7 @@ package nafa.nekolabs.compressbkp
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
@@ -53,7 +54,7 @@ private class Editor(
     private val item: Item?,
     private val onClose: () -> Unit,
 ) {
-    private val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
+    private val dialog = Dialog(activity, Ui.theme)
     private val main = Handler(Looper.getMainLooper())
     private var settings = Jobs.settings(video)
     private var category = Resolutions.AUTO
@@ -70,6 +71,7 @@ private class Editor(
     private var sourceHeight = 0
     private var sourceInfo = ""
     private var duration = 0.0
+    private var sourceKbps = 0
     private var resultInfo = ""
 
     private val stage = FrameLayout(activity)
@@ -110,6 +112,7 @@ private class Editor(
             generation++
             main.removeCallbacks(refresh)
             Jobs.setSettings(video, settings)
+            Prefs.saveMedia()
             // dijalankan setelah pekerjaan yang masih berjalan selesai
             previewPool.execute { session.deleteRecursively() }
             onClose()
@@ -136,6 +139,7 @@ private class Editor(
                     sourceWidth = v[0].toInt()
                     sourceHeight = v[1].toInt()
                     duration = v[5].toDouble()
+                    sourceKbps = v[4].toInt()
                     val mbps = v[4].toInt() / 1000.0
                     sourceInfo = "${v[0]}×${v[1]} · ${"%.0f".format(v[2].toDouble())} fps · ${v[3].uppercase()} · " +
                         "${"%.1f".format(mbps)} Mbps · ${orientation()}"
@@ -154,7 +158,7 @@ private class Editor(
             }
             main.post {
                 if (closed) return@post
-                result.onSuccess { input = it; render() }
+                result.onSuccess { input = it; buildOptions(); render() }
                     .onFailure { stage.removeView(busy); info.text = "Tidak bisa dibaca: ${it.message}" }
             }
         }
@@ -207,7 +211,7 @@ private class Editor(
     private fun describe(output: File): String {
         var width = 0
         var height = 0
-        if (output.extension == "mp4") {
+        if (output.extension in setOf("mp4", "webm", "mkv", "mov")) {
             val meta = MediaMetadataRetriever()
             try {
                 meta.setDataSource(output.path)
@@ -240,7 +244,7 @@ private class Editor(
         val shown = (if (showOriginal) source else resultFile) ?: return
         info.text = "Asli: $sourceInfo\nHasil: $resultInfo" + if (video) "" else "\nKetuk gambar untuk zoom 3×"
         stage.removeAllViews()
-        if (video && shown.extension != "m4a") {
+        if (video && (showOriginal || shown.extension in setOf("mp4", "webm", "mkv", "mov"))) {
             val player = VideoView(activity)
             stage.addView(player, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             player.setZOrderOnTop(true)
@@ -249,7 +253,7 @@ private class Editor(
                 stage.removeAllViews()
                 val image = ImageView(activity)
                 stage.addView(image)
-                image.setImageBitmap(Thumbs.get(activity, file) { display() })
+                still(image, shown, true)
                 info.append("\nFormat ini tidak bisa diputar Android, hanya gambar")
                 true
             }
@@ -274,14 +278,27 @@ private class Editor(
                         image.setImageDrawable(drawable)
                         (drawable as? Animatable)?.start()
                     } else {
-                        // format asli yang tidak dikenal Android: pakai thumbnail mesin sendiri
-                        val bitmap: Bitmap? = Thumbs.get(activity, file) { display() }
-                        image.setImageBitmap(bitmap)
+                        // format yang tidak dikenal Android: digambar oleh mesin sendiri
+                        still(image, shown, false)
                     }
                 }
             }
         } else {
-            stage.addView(activity.label("File audio", 14f, Ui.onAccent).apply { gravity = Gravity.CENTER })
+            stage.addView(activity.label("Hasil audio (.${shown.extension})", 14f, Ui.onAccent).apply { gravity = Gravity.CENTER })
+        }
+    }
+
+    private fun still(image: ImageView, shown: File, isVideo: Boolean) {
+        val file = item ?: return
+        previewPool.execute {
+            if (closed) return@execute
+            val dir = File(session, "still${System.nanoTime()}").apply { mkdirs() }
+            val bitmap: Bitmap? = runCatching {
+                val mode = if (isVideo) NativeEngine.PREVIEW_VIDEO else NativeEngine.PREVIEW_IMAGE
+                BitmapFactory.decodeFile(Engine.call(activity, file, shown, dir, mode, Settings(), { !closed }))
+            }.getOrNull()
+            dir.deleteRecursively()
+            main.post { image.setImageBitmap(bitmap) }
         }
     }
 
@@ -331,6 +348,10 @@ private class Editor(
 
     private fun buildOptions(): Unit = with(activity) {
         options.removeAllViews()
+        recommendation()?.let { (text, better) ->
+            options.addView(title("Rekomendasi"))
+            options.addView(button("$text  ·  Pakai", round(Ui.chip)) { apply(better) })
+        }
         val shownQuality = settings.resolution.forcedQuality.takeIf { it > 0 } ?: settings.quality
         val quality = title("Kualitas: $shownQuality")
         options.addView(quality)
@@ -352,10 +373,9 @@ private class Editor(
         })
 
         if (!video) {
-            options.addView(title("Format hasil (animasi selalu WebP)"))
-            options.addView(chips(listOf("JPEG", "WebP", "AVIF"), settings.imageFormat) {
-                settings = settings.copy(imageFormat = it)
-                changed()
+            options.addView(title("Format hasil (animasi: WebP/GIF)"))
+            options.addView(picker("Format", IMAGE_FORMATS, settings.imageFormat.toString()) {
+                apply(settings.copy(imageFormat = it.toInt()))
             })
         }
 
@@ -414,6 +434,27 @@ private class Editor(
                 changed()
             }
         })
+        addSections(activity, options, video, settings) { apply(it) }
+    }
+
+    /** Saran dari resolusi, bitrate, dan ukuran sumber. */
+    private fun recommendation(): Pair<String, Settings>? {
+        val file = item ?: return null
+        if (sourceWidth <= 0) return null
+        val big = minOf(sourceWidth, sourceHeight) > 1080
+        return if (video) {
+            val heavy = sourceKbps > 8000
+            val resolution = if (big) Resolution("1080p Full HD", Resolution.BOX, 1920, 1080, followOrientation = true)
+            else Resolution()
+            val text = (if (big) "1080p" else "Resolusi asli") + " · " + (if (heavy) "H.265" else "H.264") + " · kualitas 65"
+            text to settings.copy(quality = 65, resolution = resolution).with("vcodec", if (heavy) "h265" else "h264")
+        } else {
+            val heavy = file.size > 3L shl 20
+            val resolution = if (heavy) Resolution("Auto Pintar", Resolution.BOX, 2560, 2560, forcedFit = Resolution.INSIDE)
+            else Resolution()
+            val text = (if (heavy) "Maks 2560 px" else "Resolusi asli") + " · format otomatis · kualitas 78"
+            text to settings.copy(quality = 78, imageFormat = 10, resolution = resolution)
+        }
     }
 
     private var customMode = 0
