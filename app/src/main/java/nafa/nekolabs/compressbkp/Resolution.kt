@@ -143,11 +143,7 @@ object Resolutions {
                 "Pas layar HP", Resolution.BOX, screenWidth, screenHeight,
                 followOrientation = true, forcedFit = Resolution.INSIDE,
             ),
-            Resolution("Kualitas maksimal", forcedQuality = 95),
         )
-        return if (!video) base else base + listOf(
-            Resolution("Target ukuran…"),
-            Resolution("Target bitrate…"),
-        )
+        return base
     }
 }

@@ -1,11 +1,9 @@
 package nafa.nekolabs.compressbkp
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.widget.ScrollView
 import nafa.nekolabs.compressbkp.Ui.dp
 import nafa.nekolabs.compressbkp.Ui.label
 import java.io.File
@@ -14,11 +12,13 @@ import kotlin.concurrent.thread
 /** Perbandingan informasi media asli dan hasil, plus PSNR/SSIM. */
 fun Activity.showInfo(item: Item) {
     val view = label("Membaca informasi…", 13f).apply {
-        setPadding(dp(20), dp(12), dp(20), dp(12))
+        setPadding(0, dp(8), 0, dp(8))
         setTextIsSelectable(true)
     }
-    AlertDialog.Builder(this).setTitle("Info media").setView(ScrollView(this).apply { addView(view) })
-        .setPositiveButton("Tutup", null).show()
+    val sheet = Sheet(this, "Info file", item.name)
+    sheet.body.addView(view)
+    sheet.primary("Tutup") {}
+    sheet.show()
     val app = applicationContext
     thread {
         val text = runCatching { describe(app, item) }.getOrElse { "Gagal membaca: ${it.message}" }

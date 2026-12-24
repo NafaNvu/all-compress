@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.TextUtils
 import android.view.Gravity
@@ -120,21 +121,38 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun moreMenu() {
+        if (Jobs.running) return
+        val sheet = Sheet(this, "Lainnya")
+        if (videoTab) sheet.option("Gabungkan video", "Jadikan semua video di daftar jadi satu") { mergeVideos() }
+        sheet.option("Urutkan / saring daftar", "Nama, ukuran, jenis, atau status") { sortAndFilter() }
+        sheet.option("Kosongkan daftar", "File asli tidak dihapus") {
+            Jobs.list(videoTab).clear()
+            Jobs.summary = ""
+            build()
+        }
+        sheet.show()
+    }
+
     private fun sortAndFilter() {
-        val names = arrayOf(
-            "Urutkan: nama", "Urutkan: ukuran terbesar", "Urutkan: jenis file",
-            "Tampilkan: semua", "Tampilkan: menunggu", "Tampilkan: selesai", "Tampilkan: gagal",
-        )
-        android.app.AlertDialog.Builder(this).setItems(names) { _, which ->
+        val sheet = Sheet(this, "Urutkan / saring")
+        sheet.heading("Urutkan")
+        sheet.chips(listOf("0" to "Nama", "1" to "Terbesar", "2" to "Jenis file"), "") {
             val list = Jobs.list(videoTab)
-            if (!Jobs.running) when (which) {
-                0 -> list.sortBy { it.name.lowercase() }
-                1 -> list.sortByDescending { it.size }
-                2 -> list.sortBy { it.extension }
+            if (!Jobs.running) when (it) {
+                "0" -> list.sortBy { item -> item.name.lowercase() }
+                "1" -> list.sortByDescending { item -> item.size }
+                else -> list.sortBy { item -> item.extension }
             }
-            if (which >= 3) filter = which - 3
             adapter.notifyDataSetChanged()
-        }.show()
+        }
+        sheet.heading("Tampilkan")
+        sheet.chips(listOf("0" to "Semua", "1" to "Menunggu", "2" to "Selesai", "3" to "Gagal"), filter.toString()) {
+            filter = it.toInt()
+            adapter.notifyDataSetChanged()
+        }
+        sheet.primary("Selesai") {}
+        sheet.show()
     }
 
     private fun mergeVideos() {
@@ -199,9 +217,22 @@ class MainActivity : Activity() {
 
     private fun describe(): String {
         val s = Jobs.settings(videoTab)
-        val parts = mutableListOf(s.resolution.label.replace("\n", " · "))
-        parts += "Kualitas ${if (s.resolution.forcedQuality > 0) s.resolution.forcedQuality else s.quality}"
-        if (!videoTab) parts += listOf("JPEG", "WebP", "AVIF")[s.imageFormat]
+        val quality = s.resolution.forcedQuality.takeIf { it > 0 } ?: s.quality
+        val parts = mutableListOf(
+            when {
+                quality <= 55 -> "Kecil"
+                quality >= 85 -> "Tajam"
+                else -> "Seimbang"
+            },
+        )
+        val target = s.get("mb").toFloatOrNull() ?: s.resolution.targetMb
+        parts += when {
+            target > 0f -> "target ${s.get("mb").ifEmpty { target.toString() }} MB"
+            s.resolution.label == "Asli" -> "resolusi asli"
+            s.resolution.label == "Auto Pintar" -> "resolusi otomatis"
+            else -> s.resolution.label.substringBefore('\n')
+        }
+        if (!videoTab) parts += IMAGE_FORMATS.firstOrNull { it.first == s.imageFormat.toString() }?.second ?: ""
         return parts.joinToString(" · ")
     }
 
@@ -226,43 +257,27 @@ class MainActivity : Activity() {
         top.addView(button("⚙", round(Ui.chip)) { showSettings { recreate() } })
         header.addView(top)
 
-        val panel = column().apply {
-            clickableBackground(round(Ui.card, 20))
-            elevation = dp(2).toFloat()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setOnClickListener { edit(Jobs.list(videoTab).firstOrNull()) }
+        val empty = Jobs.list(videoTab).isEmpty()
+        header.addView(card("Pengaturan hasil", describe()) { edit(Jobs.list(videoTab).firstOrNull()) })
+
+        if (empty) {
+            val word = if (videoTab) "video" else "foto"
+            header.addView(
+                label("Belum ada $word.\nKetuk \"Pilih $word\" di bawah untuk mulai.", 15f, Ui.muted).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), dp(56), dp(16), dp(16))
+                },
+                LinearLayout.LayoutParams(-1, -2),
+            )
+        } else {
+            val actions = row().apply { setPadding(0, dp(12), 0, dp(4)) }
+            actions.addView(button("+ Tambah", round(Ui.chip)) { pick() }, LinearLayout.LayoutParams(0, -2, 1f))
+            actions.addView(
+                button("⋯ Lainnya", round(Ui.card)) { moreMenu() },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) },
+            )
+            header.addView(actions)
         }
-        panel.addView(label("Resolusi & kualitas", 12f, Ui.muted))
-        panel.addView(label(describe(), 15f, bold = true).apply { setPadding(0, dp(4), 0, dp(4)) })
-        panel.addView(label("Atur dan lihat preview  ›", 13f, Ui.accent2, true))
-        header.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(2), dp(16), dp(2), 0) })
-
-        val actions = row().apply { setPadding(0, dp(12), 0, dp(4)) }
-        actions.addView(
-            button("+ Tambah file", round(Ui.chip)) { pick() },
-            LinearLayout.LayoutParams(0, -2, 1f),
-        )
-        actions.addView(
-            button("Kosongkan", round(Ui.card)) {
-                if (!Jobs.running) {
-                    Jobs.list(videoTab).clear()
-                    Jobs.summary = ""
-                    adapter.notifyDataSetChanged()
-                }
-            },
-            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) },
-        )
-        header.addView(actions)
-
-        val more = row().apply { setPadding(0, 0, 0, dp(4)) }
-        fun extra(text: String, onClick: () -> Unit) = more.addView(
-            button(text, round(Ui.card), onClick),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), dp(4), dp(2), 0) },
-        )
-        extra("Folder") { pickFolder() }
-        extra("Urut/saring") { sortAndFilter() }
-        if (videoTab) extra("Gabung") { mergeVideos() }
-        header.addView(more)
 
         tabs.removeAllViews()
         for ((name, isVideo) in listOf("▶  Video" to true, "▣  Foto" to false)) {
@@ -333,7 +348,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     if (!Jobs.running) {
                         Jobs.list(videoTab).remove(item)
-                        notifyDataSetChanged()
+                        if (Jobs.list(videoTab).isEmpty()) build() else notifyDataSetChanged()
                     }
                 }
             })
@@ -363,6 +378,32 @@ class MainActivity : Activity() {
 
     private fun pick() {
         if (Jobs.running) return
+        val word = if (videoTab) "video" else "foto"
+        val sheet = Sheet(this, "Ambil $word dari mana?")
+        sheet.option("Galeri", "Pilih dari $word di galeri HP") { pickGallery() }
+        sheet.option("File Manager", "Cari di folder, kartu SD, atau Drive") { pickFiles() }
+        sheet.option("Satu folder sekaligus", "Semua $word di dalam folder") { pickFolder() }
+        sheet.show()
+    }
+
+    private fun pickGallery() {
+        val type = if (videoTab) "video/*" else "image/*"
+        val intent = if (Build.VERSION.SDK_INT >= 33) {
+            Intent(MediaStore.ACTION_PICK_IMAGES)
+                .setType(type)
+                .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit())
+        } else {
+            val uri = if (videoTab) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            Intent(Intent.ACTION_PICK, uri).setType(type).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        runCatching { startActivityForResult(intent, 1) }.onFailure {
+            Toast.makeText(this, "Galeri tidak tersedia, pakai File Manager", Toast.LENGTH_SHORT).show()
+            pickFiles()
+        }
+    }
+
+    private fun pickFiles() {
         // Banyak format tidak punya tipe MIME, jadi disaring berdasarkan akhiran nama.
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
@@ -408,7 +449,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "${bad.size} file bukan format menu $menu", Toast.LENGTH_LONG).show()
                 }
                 Jobs.summary = ""
-                adapter.notifyDataSetChanged()
+                build()
             }
         }
     }

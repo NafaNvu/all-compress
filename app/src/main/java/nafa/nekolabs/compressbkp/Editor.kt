@@ -11,15 +11,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -57,7 +52,7 @@ private class Editor(
     private val dialog = Dialog(activity, Ui.theme)
     private val main = Handler(Looper.getMainLooper())
     private var settings = Jobs.settings(video)
-    private var category = Resolutions.AUTO
+    private var category = ""
 
     private val session = Engine.workDir(activity)
     private var input: File? = null
@@ -84,10 +79,9 @@ private class Editor(
         val root = column().apply { setBackgroundColor(Ui.background); fitsSystemWindows = true }
         val bar = row().apply { setPadding(dp(16), dp(12), dp(16), dp(8)) }
         val title = column()
-        title.addView(label("Atur & preview", 20f, Ui.accent, true))
+        title.addView(label("Atur hasil", 20f, Ui.accent, true))
         title.addView(label(item?.name ?: "Tambahkan file untuk melihat preview", 12f, Ui.muted).apply { maxLines = 1 })
         bar.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(button("Selesai", gradient(12)) { dialog.dismiss() })
         root.addView(bar)
 
         if (item != null) {
@@ -95,7 +89,7 @@ private class Editor(
             stage.clipToOutline = true
             val height = (resources.displayMetrics.heightPixels * 0.34).toInt()
             root.addView(stage, LinearLayout.LayoutParams(-1, height).apply { setMargins(dp(12), 0, dp(12), 0) })
-            val compare = chips(listOf("Hasil", "Asli"), 0) { showOriginal = it == 1; display() }
+            val compare = chips(listOf("Sesudah", "Sebelum"), 0) { showOriginal = it == 1; display() }
             root.addView(compare.apply { setPadding(dp(9), dp(8), dp(9), 0) })
             info.setPadding(dp(16), dp(6), dp(16), dp(2))
             root.addView(info)
@@ -104,6 +98,10 @@ private class Editor(
         options.setPadding(dp(16), dp(4), dp(16), dp(24))
         root.addView(ScrollView(this).apply { addView(options) }, LinearLayout.LayoutParams(-1, 0, 1f))
         buildOptions()
+        root.addView(
+            button("Selesai", gradient()) { dialog.dismiss() },
+            LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(8), dp(16), dp(10)) },
+        )
 
         dialog.setContentView(root)
         dialog.window?.lightBars()
@@ -181,7 +179,7 @@ private class Editor(
         val token = ++generation
         val current = settings
         if (busy.parent == null) stage.addView(busy, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        info.text = "Asli: $sourceInfo\nMembuat preview…"
+        info.text = "Membuat preview…"
         previewPool.execute {
             if (!alive(token)) return@execute
             val dir = File(session, "out$token").apply { mkdirs() }
@@ -230,11 +228,11 @@ private class Editor(
             }
         }
         val dimension = if (width > 0) "$width×$height · " else ""
-        if (!video) return "$dimension${formatSize(output.length())} (asli ${formatSize(item!!.size)})"
+        if (!video) return "Hasil: ${formatSize(output.length())} (asli ${formatSize(item!!.size)}) · $dimension".trimEnd(' ', '·')
         val sample = if (duration > 0) minOf(3.0, duration) else 3.0
-        val estimate = if (duration > 0) " · perkiraan ${formatSize((output.length() / sample * duration).toLong())}" +
-            " (asli ${formatSize(item!!.size)})" else ""
-        return "$dimension cuplikan 3 detik$estimate"
+        if (duration <= 0) return "${dimension}cuplikan 3 detik"
+        val total = formatSize((output.length() / sample * duration).toLong())
+        return "Perkiraan hasil: $total (asli ${formatSize(item!!.size)})\n${dimension}cuplikan 3 detik"
     }
 
     /** Tampilkan hasil atau aslinya di panggung preview. */
@@ -242,7 +240,7 @@ private class Editor(
         val file = item ?: return
         val source = input ?: return
         val shown = (if (showOriginal) source else resultFile) ?: return
-        info.text = "Asli: $sourceInfo\nHasil: $resultInfo" + if (video) "" else "\nKetuk gambar untuk zoom 3×"
+        info.text = if (showOriginal) "Asli: $sourceInfo" else resultInfo + if (video) "" else "\nKetuk gambar untuk memperbesar"
         stage.removeAllViews()
         if (video && (showOriginal || shown.extension in setOf("mp4", "webm", "mkv", "mov"))) {
             val player = VideoView(activity)
@@ -308,229 +306,227 @@ private class Editor(
         changed()
     }
 
-    private fun choose(resolution: Resolution): Unit {
-        when (resolution.label) {
-            "Target ukuran…" -> askNumber("Target ukuran (MB)") {
-                apply(settings.copy(resolution = Resolution("Target ${it} MB", targetMb = it)))
-            }
-            "Target bitrate…" -> askNumber("Target bitrate video (kbps)") {
-                apply(settings.copy(resolution = Resolution("Target ${it.toInt()} kbps", kbps = it.toInt())))
-            }
-            else -> {
-                // pilihan rasio otomatis memakai "Potong" agar rasionya persis
-                val ratio = category.contains(':')
-                apply(settings.copy(resolution = resolution, fit = if (ratio) Resolution.CROP else Resolution.INSIDE))
-            }
+    private fun number(value: Float) = if (value % 1f == 0f) value.toInt().toString() else value.toString()
+
+    /** Target ukuran / bitrate yang sedang dipakai; kosong = otomatis. */
+    private fun sizeText(): String {
+        val mb = settings.get("mb").toFloatOrNull() ?: settings.resolution.targetMb
+        val kbps = settings.get("kbps").toIntOrNull() ?: settings.resolution.kbps
+        return when {
+            mb > 0f -> "Sekitar ${number(mb)} MB"
+            kbps > 0 -> "Bitrate $kbps kbps"
+            else -> "Otomatis mengikuti kualitas"
         }
     }
 
-    private fun askNumber(title: String, done: (Float) -> Unit) {
-        val field = number(title)
-        android.app.AlertDialog.Builder(activity)
-            .setTitle(title)
-            .setView(field)
-            .setPositiveButton("Pakai") { _, _ ->
-                field.text.toString().toFloatOrNull()?.takeIf { it >= 0.1f }?.let(done)
+    private fun resolutionText(): String {
+        val r = settings.resolution
+        return when {
+            r.targetMb > 0f || r.kbps > 0 || r.label == "Asli" -> "Sama seperti asli"
+            r.label == "Auto Pintar" -> "Otomatis"
+            else -> r.label.replace("\n", " · ")
+        }
+    }
+
+    private fun use(resolution: Resolution, crop: Boolean = false): Unit =
+        apply(settings.copy(resolution = resolution, fit = if (crop) Resolution.CROP else Resolution.INSIDE))
+
+    private fun sizeSheet(mode: String): Unit = with(activity) {
+        val original = item?.let { "Ukuran file asli: ${formatSize(it.size)}" } ?: ""
+        val sheet = Sheet(this, "Ukuran file", original)
+        sheet.chips(listOf("" to "Otomatis", "size" to "Tentukan MB", "abr" to "Bitrate (ahli)"), mode) {
+            if (it != mode) {
+                sheet.dismiss()
+                sizeSheet(it)
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        }
+        var field: EditText? = null
+        var constant = settings.get("rc") == "cbr"
+        when (mode) {
+            "size" -> {
+                sheet.heading("Mau jadi berapa MB?")
+                val input = sheet.input("contoh: 25", settings.get("mb"), true)
+                sheet.note("Atau pilih cepat:")
+                sheet.chips(listOf("8", "16", "25", "50", "100").map { it to "$it MB" }, settings.get("mb")) {
+                    input.setText(it)
+                }
+                field = input
+            }
+            "abr" -> {
+                sheet.heading("Bitrate video (kbps)")
+                field = sheet.input("contoh: 2500", settings.get("kbps"), true)
+                sheet.toggle("Bitrate tetap (CBR)", constant) { constant = it }
+            }
+            else -> sheet.note("Ukuran hasil mengikuti pilihan kualitas. Cocok untuk kebanyakan orang.")
+        }
+        sheet.primary("Pakai") {
+            val value = field?.text?.toString()?.toFloatOrNull()?.takeIf { it >= 0.1f }
+            var next = settings.with("rc", "").with("mb", "").with("kbps", "")
+            if (next.resolution.targetMb > 0f || next.resolution.kbps > 0) next = next.copy(resolution = Resolution())
+            if (value != null && mode == "size") next = next.with("rc", "size").with("mb", number(value))
+            if (value != null && mode == "abr") {
+                next = next.with("rc", if (constant) "cbr" else "abr").with("kbps", value.toInt().toString())
+            }
+            apply(next)
+        }
+        sheet.show()
     }
 
-    private fun number(hint: String) = EditText(activity).apply {
-        this.hint = hint
-        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        textSize = 14f
+    private fun resolutionSheet(): Unit = with(activity) {
+        val sheet = Sheet(this, "Resolusi", "Makin kecil resolusi, makin kecil ukuran file.")
+        val metrics = resources.displayMetrics
+        val auto = Resolutions.list(video, Resolutions.AUTO, metrics.widthPixels, metrics.heightPixels)
+        val current = settings.resolution.label
+        fun add(title: String, hint: String, resolution: Resolution) =
+            sheet.option(title, hint, resolution.label == current) { use(resolution) }
+        add("Sama seperti asli", "Tidak diubah", Resolution())
+        add("Otomatis", "Disarankan, aplikasi yang atur", auto[0])
+        val sizes = Resolutions.list(video, if (video) "Video" else "Foto", metrics.widthPixels, metrics.heightPixels)
+        val common = if (video) listOf(
+            Triple(1920, "Full HD (1080p)", "Tajam"),
+            Triple(1280, "HD (720p)", "Pas untuk dibagikan"),
+            Triple(854, "480p", "Hemat"),
+            Triple(640, "360p", "Sangat kecil"),
+        ) else listOf(
+            Triple(4000, "Besar (4000 px)", "Untuk dicetak"),
+            Triple(2048, "Sedang (2048 px)", "Pas untuk dibagikan"),
+            Triple(1280, "Kecil (1280 px)", "Hemat"),
+            Triple(640, "Sangat kecil (640 px)", "Untuk kirim cepat"),
+        )
+        for ((width, title, hint) in common) sizes.firstOrNull { it.width == width }?.let { add(title, hint, it) }
+        add("Pas layar HP ini", "", auto[2])
+        sheet.option("Ukuran lainnya", "144p sampai 8K, kotak, 9:16, dan lain-lain") { moreSheet(category) }
+        sheet.option("Ketik sendiri", "Lebar, tinggi, atau persen") { customSheet() }
+        sheet.show()
     }
 
-    private fun title(value: String) = with(activity) {
-        label(value, 13f, Ui.muted, true).apply { setPadding(0, dp(12), 0, dp(6)) }
+    private fun moreSheet(group: String): Unit = with(activity) {
+        val names = Resolutions.categories(video).filter { it != Resolutions.AUTO && it != Resolutions.CUSTOM }
+        val shown = if (group in names) group else names.first()
+        val ratio = shown.contains(':')
+        val sheet = Sheet(this, "Ukuran lainnya", if (ratio) "Gambar dipotong supaya bentuknya pas." else "")
+        sheet.chips(names.map { it to it }, shown) {
+            if (it != shown) {
+                sheet.dismiss()
+                category = it
+                moreSheet(it)
+            }
+        }
+        sheet.heading("Pilih ukuran")
+        val metrics = resources.displayMetrics
+        val list = Resolutions.list(video, shown, metrics.widthPixels, metrics.heightPixels)
+        sheet.chips(list.map { it.label to it.label.replace("\n", " · ") }, settings.resolution.label) { label ->
+            sheet.dismiss()
+            list.firstOrNull { it.label == label }?.let { use(it, ratio) }
+        }
+        sheet.show()
+    }
+
+    private fun customSheet(): Unit = with(activity) {
+        val sheet = Sheet(this, "Ketik sendiri", "Isi salah satu saja juga boleh.")
+        sheet.heading("Lebar dan tinggi (px)")
+        val width = sheet.input("Lebar", "", true)
+        val height = sheet.input("Tinggi", "", true)
+        sheet.heading("Atau persen dari asli")
+        val percent = sheet.input("contoh: 50", "", true)
+        fun value(field: EditText, max: Int) = field.text.toString().toFloatOrNull()?.toInt()?.coerceIn(0, max) ?: 0
+        sheet.primary("Pakai") {
+            val p = value(percent, 400)
+            val w = value(width, 16384)
+            val h = value(height, 16384)
+            if (p > 0) {
+                settings = settings.copy(upscale = p > 100 || settings.upscale)
+                use(Resolution("$p% dari asli", Resolution.PERCENT, percent = p))
+            } else if (w > 0 || h > 0) {
+                settings = settings.copy(upscale = true)
+                use(Resolution("${if (w > 0) w else "auto"}×${if (h > 0) h else "auto"}", Resolution.BOX, w, h))
+            }
+        }
+        sheet.show()
     }
 
     private fun buildOptions(): Unit = with(activity) {
         options.removeAllViews()
-        recommendation()?.let { (text, better) ->
-            options.addView(title("Rekomendasi"))
-            options.addView(button("$text  ·  Pakai", round(Ui.chip)) { apply(better) })
+        options.addView(label("Mau hasil yang bagaimana?", 15f, bold = true).apply { setPadding(0, dp(8), 0, dp(2)) })
+        val quality = settings.resolution.forcedQuality.takeIf { it > 0 } ?: settings.quality
+        fun setQuality(value: Int) =
+            settings.copy(quality = value, resolution = settings.resolution.copy(forcedQuality = 0))
+        val presets = row()
+        for ((value, name, hint) in listOf(
+            Triple(50, "Kecil", "hemat memori"),
+            Triple(70, "Seimbang", "disarankan"),
+            Triple(90, "Tajam", "file lebih besar"),
+        )) {
+            val on = quality == value
+            val box = column().apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+                clickableBackground(if (on) gradient(16) else round(Ui.card, 16))
+                setOnClickListener { apply(setQuality(value)) }
+            }
+            box.addView(label(name, 15f, if (on) Ui.onAccent else Ui.text, true).apply { gravity = Gravity.CENTER })
+            box.addView(label(hint, 11f, if (on) Ui.onAccent else Ui.muted).apply { gravity = Gravity.CENTER })
+            presets.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(6), dp(3), 0) })
         }
-        val shownQuality = settings.resolution.forcedQuality.takeIf { it > 0 } ?: settings.quality
-        val quality = title("Kualitas: $shownQuality")
-        options.addView(quality)
+        options.addView(presets)
+
+        options.addView(card("Resolusi", resolutionText()) { resolutionSheet() })
+        if (video) {
+            options.addView(card("Ukuran file", sizeText()) {
+                val mode = when {
+                    settings.get("mb").isNotEmpty() -> "size"
+                    settings.get("kbps").isNotEmpty() -> "abr"
+                    else -> ""
+                }
+                sizeSheet(mode)
+            })
+        } else {
+            val name = IMAGE_FORMATS.firstOrNull { it.first == settings.imageFormat.toString() }?.second ?: ""
+            options.addView(card("Format foto", name) {
+                val sheet = Sheet(activity, "Format foto", "Pilih Otomatis kalau bingung. Animasi: WebP atau GIF.")
+                sheet.chips(IMAGE_FORMATS, settings.imageFormat.toString()) {
+                    sheet.dismiss()
+                    apply(settings.copy(imageFormat = it.toInt()))
+                }
+                sheet.show()
+            })
+        }
+
+        options.addView(label(if (advanced) "Pengaturan lanjutan  ▴" else "Pengaturan lanjutan  ▾", 15f, Ui.accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(10))
+            setOnClickListener { advanced = !advanced; buildOptions() }
+        })
+        if (!advanced) return
+
+        val exact = label("Kualitas persis: $quality", 13f, Ui.muted)
+        options.addView(exact)
         options.addView(SeekBar(this).apply {
             max = 99
-            progress = shownQuality - 1
-            isEnabled = settings.resolution.forcedQuality == 0
+            progress = quality - 1
             progressTintList = android.content.res.ColorStateList.valueOf(Ui.accent)
             thumbTintList = progressTintList
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    settings = settings.copy(quality = value + 1)
-                    quality.text = "Kualitas: ${value + 1}"
+                    if (fromUser) exact.text = "Kualitas persis: ${value + 1}"
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) = changed()
+                override fun onStopTrackingTouch(bar: SeekBar) = apply(setQuality(bar.progress + 1))
             })
         })
-
-        if (!video) {
-            options.addView(title("Format hasil (animasi: WebP/GIF)"))
-            options.addView(picker("Format", IMAGE_FORMATS, settings.imageFormat.toString()) {
-                apply(settings.copy(imageFormat = it.toInt()))
-            })
-        }
-
-        options.addView(title("Resolusi: ${settings.resolution.label.replace("\n", " · ")}"))
-        val tabs = row()
-        for (name in Resolutions.categories(video)) {
-            val active = name == category
-            val tab = label(name, 13f, if (active) Ui.onAccent else Ui.text, true).apply {
-                setPadding(dp(14), dp(9), dp(14), dp(9))
-                clickableBackground(if (active) gradient(20) else round(Ui.chip, 20))
-                setOnClickListener { category = name; buildOptions() }
-            }
-            tabs.addView(tab, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
-        }
-        options.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tabs)
-        })
-
-        if (category == Resolutions.CUSTOM) {
-            buildCustom()
-        } else {
-            val metrics = resources.displayMetrics
-            val list = Resolutions.list(video, category, metrics.widthPixels, metrics.heightPixels)
-            list.chunked(if (category == Resolutions.AUTO) 2 else 3).forEach { group ->
-                val line = row().apply { setPadding(0, dp(6), 0, 0) }
-                val columns = if (category == Resolutions.AUTO) 2 else 3
-                for (i in 0 until columns) {
-                    val resolution = group.getOrNull(i)
-                    val view: View = if (resolution == null) View(this) else {
-                        val active = resolution.label == settings.resolution.label
-                        label(resolution.label, 12f, if (active) Ui.onAccent else Ui.text, active).apply {
-                            gravity = Gravity.CENTER
-                            minHeight = dp(48)
-                            clickableBackground(if (active) gradient(12) else round(Ui.card, 12))
-                            setOnClickListener { choose(resolution) }
-                        }
-                    }
-                    line.addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
-                }
-                options.addView(line)
-            }
-        }
-
-        options.addView(title("Cara menyesuaikan"))
-        options.addView(chips(listOf("Pas (rasio asli)", "Potong", "Regangkan"), settings.fit) {
-            settings = settings.copy(fit = it)
-            changed()
-        })
-        options.addView(CheckBox(this).apply {
-            text = "Izinkan memperbesar (upscale)"
-            setTextColor(Ui.text)
-            isChecked = settings.upscale
-            setOnCheckedChangeListener { _, on ->
-                settings = settings.copy(upscale = on)
+        if (settings.resolution.kind != Resolution.ORIGINAL) {
+            options.addView(label("Kalau bentuknya beda", 13f, Ui.muted).apply { setPadding(0, dp(8), 0, dp(6)) })
+            options.addView(choiceChips(listOf("0" to "Utuh", "1" to "Potong", "2" to "Tarik"), settings.fit.toString()) {
+                settings = settings.copy(fit = it.toInt())
                 changed()
-            }
-        })
-        addSections(activity, options, video, settings) { apply(it) }
-    }
-
-    /** Saran dari resolusi, bitrate, dan ukuran sumber. */
-    private fun recommendation(): Pair<String, Settings>? {
-        val file = item ?: return null
-        if (sourceWidth <= 0) return null
-        val big = minOf(sourceWidth, sourceHeight) > 1080
-        return if (video) {
-            val heavy = sourceKbps > 8000
-            val resolution = if (big) Resolution("1080p Full HD", Resolution.BOX, 1920, 1080, followOrientation = true)
-            else Resolution()
-            val text = (if (big) "1080p" else "Resolusi asli") + " · " + (if (heavy) "H.265" else "H.264") + " · kualitas 65"
-            text to settings.copy(quality = 65, resolution = resolution).with("vcodec", if (heavy) "h265" else "h264")
-        } else {
-            val heavy = file.size > 3L shl 20
-            val resolution = if (heavy) Resolution("Auto Pintar", Resolution.BOX, 2560, 2560, forcedFit = Resolution.INSIDE)
-            else Resolution()
-            val text = (if (heavy) "Maks 2560 px" else "Resolusi asli") + " · format otomatis · kualitas 78"
-            text to settings.copy(quality = 78, imageFormat = 10, resolution = resolution)
+            })
+            options.addView(toggleRow("Boleh diperbesar dari aslinya", settings.upscale) {
+                settings = settings.copy(upscale = it)
+                changed()
+            })
         }
+        addAdvanced(activity, options, video, settings) { apply(it) }
     }
 
-    private var customMode = 0
-
-    private fun buildCustom(): Unit = with(activity) {
-        options.addView(chips(listOf("Ukuran", "Persen", "Batas"), customMode) {
-            customMode = it
-            buildOptions()
-        }.apply { setPadding(0, dp(8), 0, 0) })
-        fun use(resolution: Resolution) = apply(settings.copy(resolution = resolution))
-        fun value(field: EditText) = field.text.toString().toFloatOrNull()?.toInt()?.coerceIn(0, 16384) ?: 0
-
-        when (customMode) {
-            0 -> {
-                val width = number("Lebar (px)")
-                val height = number("Tinggi (px)")
-                val lock = CheckBox(this).apply { text = "Kunci rasio aspek"; setTextColor(Ui.text); isChecked = true }
-                var filling = false
-                // rasio terkunci: isi satu sisi, sisi lain dihitung dari sumber
-                fun link(from: EditText, to: EditText, ratio: () -> Double) =
-                    from.addTextChangedListener(object : TextWatcher {
-                        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                        override fun afterTextChanged(s: Editable?) {
-                            if (filling || !lock.isChecked || sourceWidth <= 0 || sourceHeight <= 0) return
-                            filling = true
-                            val n = value(from)
-                            to.setText(if (n > 0) Math.round(n * ratio()).toString() else "")
-                            filling = false
-                        }
-                    })
-                link(width, height) { sourceHeight.toDouble() / sourceWidth }
-                link(height, width) { sourceWidth.toDouble() / sourceHeight }
-                options.addView(width)
-                options.addView(height)
-                options.addView(lock)
-                options.addView(button("Terapkan", gradient(12)) {
-                    val w = value(width)
-                    val h = value(height)
-                    if (w > 0 || h > 0) {
-                        val fit = if (lock.isChecked) Resolution.INSIDE else Resolution.STRETCH
-                        val text = "Custom ${if (w > 0) w else "auto"}×${if (h > 0) h else "auto"}"
-                        settings = settings.copy(upscale = true)
-                        use(Resolution(text, Resolution.BOX, w, h, forcedFit = fit))
-                    }
-                })
-            }
-            1 -> {
-                val percent = number("Persen dari ukuran asli, mis. 50")
-                options.addView(percent)
-                options.addView(button("Terapkan", gradient(12)) {
-                    val p = value(percent).coerceIn(0, 400)
-                    if (p > 0) {
-                        if (p > 100) settings = settings.copy(upscale = true)
-                        use(Resolution("Custom $p%", Resolution.PERCENT, percent = p))
-                    }
-                })
-            }
-            else -> {
-                val width = number("Lebar maksimum (px)")
-                val height = number("Tinggi maksimum (px)")
-                val minimum = number("Sisi pendek minimum (px, opsional)")
-                options.addView(width)
-                options.addView(height)
-                options.addView(minimum)
-                options.addView(button("Terapkan", gradient(12)) {
-                    val w = value(width)
-                    val h = value(height)
-                    if (w > 0 || h > 0) {
-                        val text = "Maks ${if (w > 0) w else "∞"}×${if (h > 0) h else "∞"}"
-                        use(Resolution(text, Resolution.BOX, w, h, minSide = value(minimum), forcedFit = Resolution.INSIDE))
-                    }
-                })
-            }
-        }
-        options.addView(button("Pertahankan resolusi asli", round(Ui.chip)) { use(Resolution()) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-    }
+    private var advanced = false
 }
