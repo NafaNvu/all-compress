@@ -15,26 +15,39 @@ object Engine {
         context: Context, item: Item, mode: Int, settings: Settings,
         listener: ProgressListener, block: (input: File, output: File) -> T,
     ): T {
-        val work = File(context.cacheDir, "work/${UUID.randomUUID()}").apply { mkdirs() }
+        val work = workDir(context)
         try {
-            val ext = item.extension.ifEmpty { "bin" }
-            var input = File(work, "input.$ext")
-            val source = context.contentResolver.openInputStream(item.uri) ?: error("file tidak bisa dibuka")
-            source.use { src -> input.outputStream().use { src.copyTo(it) } }
-            val original = input.length()
-            // File .ai modern adalah PDF: render dulu dengan PdfRenderer bawaan Android.
-            if (ext == "ai") input = renderPdf(input, File(work, "page.png"))
-            val result = NativeEngine.compress(
-                File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so").path,
-                input.path, item.name, work.path, mode,
-                settings.quality, settings.size, settings.imageFormat, listener,
-            )
-            if (!result.startsWith("OK:")) error(result.removePrefix("ERR:"))
-            val originalFile = if (input.length() == original) input else File(work, "input.$ext")
-            return block(originalFile, File(result.removePrefix("OK:")))
+            val input = copy(context, item, work)
+            val output = call(context, item, prepare(item, input, work), work, mode, settings, listener)
+            return block(input, File(output))
         } finally {
             work.deleteRecursively()
         }
+    }
+
+    fun workDir(context: Context) = File(context.cacheDir, "work/${UUID.randomUUID()}").apply { mkdirs() }
+
+    fun copy(context: Context, item: Item, dir: File): File {
+        val input = File(dir, "input.${item.extension.ifEmpty { "bin" }}")
+        val source = context.contentResolver.openInputStream(item.uri) ?: error("file tidak bisa dibuka")
+        source.use { src -> input.outputStream().use { src.copyTo(it) } }
+        return input
+    }
+
+    /** File .ai modern adalah PDF: render dulu dengan PdfRenderer bawaan Android. */
+    fun prepare(item: Item, input: File, work: File): File =
+        if (item.extension == "ai") renderPdf(input, File(work, "page.png")) else input
+
+    fun call(
+        context: Context, item: Item, input: File, work: File, mode: Int, settings: Settings,
+        listener: ProgressListener,
+    ): String {
+        val result = NativeEngine.compress(
+            File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so").path,
+            input.path, item.name, work.path, mode, settings.options(), listener,
+        )
+        if (!result.startsWith("OK:")) error(result.removePrefix("ERR:"))
+        return result.removePrefix("OK:")
     }
 
     private fun renderPdf(pdf: File, png: File): File {

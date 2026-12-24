@@ -16,13 +16,14 @@ import nafa.nekolabs.compressbkp.Ui.button
 import nafa.nekolabs.compressbkp.Ui.column
 import nafa.nekolabs.compressbkp.Ui.dp
 import nafa.nekolabs.compressbkp.Ui.label
+import nafa.nekolabs.compressbkp.Ui.lightBars
 import nafa.nekolabs.compressbkp.Ui.round
 import nafa.nekolabs.compressbkp.Ui.row
 import kotlin.concurrent.thread
 
 /** Preview layar penuh: file asli dan hasil kompres. */
 fun Activity.showPreview(item: Item) {
-    val dialog = Dialog(this, android.R.style.Theme_Material_NoActionBar)
+    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
     val root = column().apply { setBackgroundColor(Ui.background); setPadding(dp(16), dp(32), dp(16), dp(16)) }
     val stage = FrameLayout(this)
     val note = label("", 13f, Ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
@@ -42,7 +43,7 @@ fun Activity.showPreview(item: Item) {
             val video = VideoView(this)
             stage.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             video.setMediaController(MediaController(this).apply { setAnchorView(video) })
-            video.setOnPreparedListener { video.start() }
+            video.loopFirstSeconds()
             // Format yang tidak bisa diputar Android ditampilkan sebagai gambar.
             video.setOnErrorListener { _, _, _ ->
                 still()
@@ -92,6 +93,7 @@ fun Activity.showPreview(item: Item) {
     addButton("Tutup") { dialog.dismiss() }
     root.addView(buttons)
     dialog.setContentView(root)
+    dialog.window?.lightBars()
     dialog.show()
     val result = item.result
     if (result != null) show(result, true) else show(item.uri, false)

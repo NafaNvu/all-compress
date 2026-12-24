@@ -1,5 +1,5 @@
 //! Jembatan JNI ke nafa.nekolabs.compressbkp.NativeEngine.
-use crate::{compress, ImageFormat, Mode, Request};
+use crate::{compress, Mode, Options, Request};
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
@@ -9,7 +9,7 @@ fn text(env: &mut JNIEnv, s: &JString) -> Result<PathBuf, String> {
     env.get_string(s).map(|v| PathBuf::from(String::from(v))).map_err(|e| e.to_string())
 }
 
-/// Hasil: "OK:<path>" atau "ERR:<pesan>".
+/// Hasil: "OK:<path atau info>" atau "ERR:<pesan>".
 #[no_mangle]
 pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
     mut env: JNIEnv<'l>,
@@ -19,9 +19,7 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
     name: JString<'l>,
     output_dir: JString<'l>,
     mode: jint,
-    quality: jint,
-    max_size: jint,
-    image_format: jint,
+    options: JString<'l>,
     listener: JObject<'l>,
 ) -> jstring {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -29,6 +27,7 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
         let input = text(&mut env, &input)?;
         let output_dir = text(&mut env, &output_dir)?;
         let name = text(&mut env, &name)?.to_string_lossy().into_owned();
+        let options = text(&mut env, &options)?.to_string_lossy().into_owned();
         let request = Request {
             ffmpeg: &ffmpeg,
             input: &input,
@@ -38,11 +37,11 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
                 1 => Mode::Video,
                 2 => Mode::PreviewImage,
                 3 => Mode::PreviewVideo,
+                4 => Mode::Info,
+                5 => Mode::SampleVideo,
                 _ => Mode::Image,
             },
-            quality: quality.clamp(1, 100) as u8,
-            max_size: max_size.max(0) as u32,
-            image_format: ImageFormat::from_id(image_format),
+            options: Options::parse(&options),
         };
         compress(&request, &mut |percent| {
             env.call_method(&listener, "onProgress", "(I)Z", &[JValue::Int(percent.into())])
@@ -51,7 +50,7 @@ pub extern "system" fn Java_nafa_nekolabs_compressbkp_NativeEngine_compress<'l>(
         })
     }));
     let message = match result {
-        Ok(Ok(path)) => format!("OK:{}", path.display()),
+        Ok(Ok(value)) => format!("OK:{value}"),
         Ok(Err(e)) => format!("ERR:{e}"),
         Err(_) => "ERR:mesin kompresi crash".to_string(),
     };

@@ -5,18 +5,27 @@ use std::path::Path;
 use std::ptr;
 use std::sync::Once;
 
+use crate::resize::Resize;
+
 #[repr(C)]
 struct VipsImage {
     _private: [u8; 0],
 }
 
 const VIPS_SIZE_DOWN: c_int = 2;
+const VIPS_SIZE_BOTH: c_int = 0;
+const VIPS_SIZE_FORCE: c_int = 3;
+const VIPS_CROP_CENTRE: c_int = 1;
 const NO_LIMIT: c_int = 10_000_000; // VIPS_MAX_COORD
 
 extern "C" {
     fn vips_init(argv0: *const c_char) -> c_int;
     fn vips_cache_set_max(max: c_int);
     fn vips_image_new_from_file(name: *const c_char, ...) -> *mut VipsImage;
+    fn vips_image_get_width(image: *mut VipsImage) -> c_int;
+    fn vips_image_get_height(image: *mut VipsImage) -> c_int;
+    fn vips_image_get_orientation(image: *mut VipsImage) -> c_int;
+    fn vips_image_get_page_height(image: *mut VipsImage) -> c_int;
     fn vips_image_get_n_pages(image: *mut VipsImage) -> c_int;
     fn vips_thumbnail(filename: *const c_char, out: *mut *mut VipsImage, width: c_int, ...) -> c_int;
     fn vips_image_write_to_file(image: *mut VipsImage, name: *const c_char, ...) -> c_int;
@@ -74,18 +83,44 @@ pub fn is_animated(input: &Path) -> bool {
         && input.to_str().and_then(|p| pages(p).ok()).is_some_and(|n| n > 1)
 }
 
-/// `max_side` 0 = ukuran asli. `save_opts` contoh: "[Q=80]".
-pub fn convert(input: &Path, output: &Path, max_side: u32, save_opts: &str) -> Result<(), String> {
+/// Ukuran (lebar, tinggi) setelah rotasi EXIF; untuk animasi ukuran satu frame.
+pub fn dimensions(input: &Path) -> Result<(u32, u32), String> {
+    init();
+    let p = cstr(input.to_str().ok_or("path bukan UTF-8")?)?;
+    unsafe {
+        let img = vips_image_new_from_file(p.as_ptr(), ptr::null::<c_char>());
+        if img.is_null() {
+            return Err(last_error());
+        }
+        let img = Image(img);
+        let (mut w, mut h) = (vips_image_get_width(img.0), vips_image_get_height(img.0));
+        if vips_image_get_n_pages(img.0) > 1 {
+            h = h.min(vips_image_get_page_height(img.0));
+        }
+        if vips_image_get_orientation(img.0) >= 5 {
+            std::mem::swap(&mut w, &mut h);
+        }
+        Ok((w.max(1) as u32, h.max(1) as u32))
+    }
+}
+
+pub fn convert(input: &Path, output: &Path, resize: &Resize, save_opts: &str) -> Result<(), String> {
     init();
     // libvips membaca "[...]" di akhir nama sebagai opsi; Kotlin memberi nama sementara yang aman.
     let mut src = input.to_str().ok_or("path bukan UTF-8")?.to_string();
-    let n = pages(&src)?;
-    let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let animated = n > 1 && matches!(ext.as_str(), "gif" | "webp" | "jxl");
-    if animated {
+    let (sw, sh) = dimensions(input)?;
+    let t = resize.target(sw, sh);
+    if is_animated(input) {
         src.push_str("[n=-1]");
     }
-    let limit = if max_side == 0 { NO_LIMIT } else { max_side.min(NO_LIMIT as u32) as c_int };
+    let unchanged = (t.width, t.height) == (sw, sh);
+    let (width, height, size, crop) = if unchanged {
+        (NO_LIMIT, NO_LIMIT, VIPS_SIZE_DOWN, 0)
+    } else if t.crop {
+        (t.width as c_int, t.height as c_int, VIPS_SIZE_BOTH, VIPS_CROP_CENTRE)
+    } else {
+        (t.width as c_int, t.height as c_int, VIPS_SIZE_FORCE, 0)
+    };
     let src = cstr(&src)?;
     let dst = cstr(&format!("{}{}", output.to_str().ok_or("path bukan UTF-8")?, save_opts))?;
     unsafe {
@@ -94,11 +129,13 @@ pub fn convert(input: &Path, output: &Path, max_side: u32, save_opts: &str) -> R
         let rc = vips_thumbnail(
             src.as_ptr(),
             &mut out,
-            limit,
+            width,
             c"height".as_ptr(),
-            limit,
+            height,
             c"size".as_ptr(),
-            VIPS_SIZE_DOWN,
+            size,
+            c"crop".as_ptr(),
+            crop,
             ptr::null::<c_char>(),
         );
         if rc != 0 {

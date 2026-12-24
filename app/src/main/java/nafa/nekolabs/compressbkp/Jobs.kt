@@ -15,8 +15,6 @@ class Item(val uri: Uri, val name: String, val size: Long, val isVideo: Boolean)
         get() = name.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() || it == '-' }
 }
 
-data class Settings(val quality: Int = 70, val size: Int = 0, val imageFormat: Int = 1)
-
 /** Status antrean yang dibagi antara Service dan Activity. */
 object Jobs {
     val videos = mutableListOf<Item>()
@@ -30,4 +28,8 @@ object Jobs {
     @Volatile var summary = ""
 
     fun list(video: Boolean) = if (video) videos else photos
+    fun settings(video: Boolean) = if (video) videoSettings else photoSettings
+    fun setSettings(video: Boolean, value: Settings) {
+        if (video) videoSettings = value else photoSettings = value
+    }
 }

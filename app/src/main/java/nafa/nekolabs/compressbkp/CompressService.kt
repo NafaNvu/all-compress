@@ -32,6 +32,7 @@ class CompressService : Service() {
     private fun notification(text: String, percent: Int): Notification =
         Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setColor(Ui.accent)
             .setContentTitle("All Compress")
             .setContentText(text)
             .setProgress(100, percent, false)

@@ -9,8 +9,8 @@ android {
         applicationId = "nafa.nekolabs.compressbkp"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.0.2"
+        versionCode = 3
+        versionName = "0.0.3"
         ndk { abiFilters += "arm64-v8a" }
     }
     // FFmpeg harus diekstrak ke disk agar bisa dijalankan

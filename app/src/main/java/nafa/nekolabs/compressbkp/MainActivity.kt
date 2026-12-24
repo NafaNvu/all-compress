@@ -19,16 +19,15 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import nafa.nekolabs.compressbkp.Ui.button
-import nafa.nekolabs.compressbkp.Ui.chips
 import nafa.nekolabs.compressbkp.Ui.clickableBackground
 import nafa.nekolabs.compressbkp.Ui.column
 import nafa.nekolabs.compressbkp.Ui.dp
 import nafa.nekolabs.compressbkp.Ui.gradient
 import nafa.nekolabs.compressbkp.Ui.label
+import nafa.nekolabs.compressbkp.Ui.lightBars
 import nafa.nekolabs.compressbkp.Ui.round
 import nafa.nekolabs.compressbkp.Ui.row
 import kotlin.concurrent.thread
@@ -64,8 +63,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Ui.background
-        window.navigationBarColor = Ui.card
+        window.lightBars()
 
         val root = column().apply { setBackgroundColor(Ui.background); fitsSystemWindows = true }
         header = column()
@@ -107,52 +105,44 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    private fun settings() = if (videoTab) Jobs.videoSettings else Jobs.photoSettings
+    private fun describe(): String {
+        val s = Jobs.settings(videoTab)
+        val parts = mutableListOf(s.resolution.label.replace("\n", " · "))
+        parts += "Kualitas ${if (s.resolution.forcedQuality > 0) s.resolution.forcedQuality else s.quality}"
+        if (!videoTab) parts += listOf("JPEG", "WebP", "AVIF")[s.imageFormat]
+        return parts.joinToString(" · ")
+    }
 
-    private fun update(change: Settings.() -> Settings) {
-        if (videoTab) Jobs.videoSettings = Jobs.videoSettings.change()
-        else Jobs.photoSettings = Jobs.photoSettings.change()
+    private fun edit(item: Item?) {
+        if (Jobs.running) return
+        showEditor(videoTab, item) { build() }
     }
 
     /** Membangun ulang header dan tab sesuai menu aktif. */
     private fun build() {
         header.removeAllViews()
         header.setPadding(0, dp(20), 0, dp(8))
-        header.addView(label(if (videoTab) "Kompres Video" else "Kompres Foto", 26f, bold = true))
-        header.addView(label("All Compress · diproses di HP, tanpa internet", 13f, Ui.muted))
+        val top = row()
+        top.addView(
+            ImageView(this).apply { setImageResource(R.mipmap.ic_launcher) },
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(12) },
+        )
+        val titles = column()
+        titles.addView(label(if (videoTab) "Kompres Video" else "Kompres Foto", 24f, Ui.accent, true))
+        titles.addView(label("All Compress · diproses di HP", 13f, Ui.muted))
+        top.addView(titles)
+        header.addView(top)
 
-        val panel = column().apply { background = round(Ui.card, 20); setPadding(dp(13), dp(14), dp(13), dp(14)) }
-        fun title(value: String) = label(value, 13f, Ui.muted).apply { setPadding(dp(3), dp(10), 0, dp(6)) }
-
-        val quality = title("Kualitas: ${settings().quality}")
-        panel.addView(quality)
-        panel.addView(SeekBar(this).apply {
-            max = 99
-            progress = settings().quality - 1
-            progressTintList = android.content.res.ColorStateList.valueOf(Ui.accent)
-            thumbTintList = progressTintList
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    update { copy(quality = value + 1) }
-                    quality.text = "Kualitas: ${value + 1}"
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
-            })
-        })
-        val sizes = if (videoTab) listOf(0, 1080, 720, 480) else listOf(0, 4096, 2048, 1280)
-        panel.addView(title(if (videoTab) "Resolusi" else "Sisi terpanjang"))
-        panel.addView(chips(
-            sizes.map { if (it == 0) "Asli" else if (videoTab) "${it}p" else "$it" },
-            sizes.indexOf(settings().size).coerceAtLeast(0),
-        ) { update { copy(size = sizes[it]) } })
-        if (!videoTab) {
-            panel.addView(title("Format hasil (animasi selalu WebP)"))
-            panel.addView(chips(listOf("JPEG", "WebP", "AVIF"), settings().imageFormat) {
-                update { copy(imageFormat = it) }
-            })
+        val panel = column().apply {
+            clickableBackground(round(Ui.card, 20))
+            elevation = dp(2).toFloat()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setOnClickListener { edit(Jobs.list(videoTab).firstOrNull()) }
         }
-        header.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        panel.addView(label("Resolusi & kualitas", 12f, Ui.muted))
+        panel.addView(label(describe(), 15f, bold = true).apply { setPadding(0, dp(4), 0, dp(4)) })
+        panel.addView(label("Atur dan lihat preview  ›", 13f, Ui.accent2, true))
+        header.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(2), dp(16), dp(2), 0) })
 
         val actions = row().apply { setPadding(0, dp(12), 0, dp(4)) }
         actions.addView(
@@ -173,10 +163,11 @@ class MainActivity : Activity() {
 
         tabs.removeAllViews()
         for ((name, isVideo) in listOf("▶  Video" to true, "▣  Foto" to false)) {
-            val tab = label(name, 15f, if (isVideo == videoTab) Ui.text else Ui.muted, true).apply {
+            val active = isVideo == videoTab
+            val tab = label(name, 15f, if (active) Ui.onAccent else Ui.muted, true).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(12), 0, dp(12))
-                clickableBackground(if (isVideo == videoTab) gradient() else round(Ui.card))
+                clickableBackground(if (active) gradient() else round(Ui.card))
                 setOnClickListener {
                     if (videoTab != isVideo) {
                         videoTab = isVideo
@@ -202,7 +193,7 @@ class MainActivity : Activity() {
             val card = column().apply {
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 clickableBackground(round(Ui.card))
-                setOnClickListener { showPreview(item) }
+                setOnClickListener { if (item.result != null) showPreview(item) else edit(item) }
             }
             val line = row()
 
@@ -225,7 +216,7 @@ class MainActivity : Activity() {
             })
             texts.addView(label("${item.extension.uppercase()} · ${formatSize(item.size)}", 12f, Ui.muted))
             val (status, color) = when (item.state) {
-                State.WAITING -> "Ketuk untuk preview" to Ui.muted
+                State.WAITING -> "Ketuk untuk atur & preview" to Ui.muted
                 State.WORKING -> "Memproses… ${item.percent}%" to Ui.accent
                 State.DONE -> item.message to Ui.success
                 State.FAILED -> item.message.take(200) to Ui.error
@@ -336,7 +327,7 @@ class MainActivity : Activity() {
         if (items.isEmpty()) return pick()
         items.forEach { it.state = State.WAITING; it.message = ""; it.result = null }
         Jobs.queue = items.toList()
-        Jobs.queueSettings = settings()
+        Jobs.queueSettings = Jobs.settings(videoTab)
         startForegroundService(Intent(this, CompressService::class.java))
     }
 }

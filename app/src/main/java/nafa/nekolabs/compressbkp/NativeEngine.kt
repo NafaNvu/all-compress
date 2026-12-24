@@ -10,12 +10,14 @@ object NativeEngine {
     const val VIDEO = 1
     const val PREVIEW_IMAGE = 2
     const val PREVIEW_VIDEO = 3
+    const val INFO = 4
+    const val SAMPLE_VIDEO = 5
 
     init { System.loadLibrary("allcompress") }
 
     @JvmStatic
     external fun compress(
         ffmpeg: String, input: String, name: String, outputDir: String, mode: Int,
-        quality: Int, maxSize: Int, imageFormat: Int, listener: ProgressListener,
+        options: String, listener: ProgressListener,
     ): String
 }

@@ -13,15 +13,16 @@ import android.widget.TextView
 
 /** Komponen tampilan kecil, tanpa library tambahan. */
 object Ui {
-    val background = Color.parseColor("#0F1020")
-    val card = Color.parseColor("#1A1C33")
-    val chip = Color.parseColor("#272A48")
-    val accent = Color.parseColor("#7C6CFF")
-    val accent2 = Color.parseColor("#C05CF0")
-    val text = Color.parseColor("#F2F2FA")
-    val muted = Color.parseColor("#9A9CB8")
-    val success = Color.parseColor("#4ADE9A")
-    val error = Color.parseColor("#FF7A85")
+    val background = Color.parseColor("#F4F6FB")
+    val card = Color.WHITE
+    val chip = Color.parseColor("#E8ECF6")
+    val accent = Color.parseColor("#172B60")
+    val accent2 = Color.parseColor("#2A4A99")
+    val text = Color.parseColor("#141B33")
+    val muted = Color.parseColor("#68708F")
+    val success = Color.parseColor("#0F7B52")
+    val error = Color.parseColor("#C0364A")
+    val onAccent = Color.WHITE
 
     fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -36,7 +37,7 @@ object Ui {
         }
 
     fun View.clickableBackground(shape: GradientDrawable) {
-        background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null)
+        background = RippleDrawable(ColorStateList.valueOf(0x33808AB0), shape, null)
         isClickable = true
     }
 
@@ -49,7 +50,7 @@ object Ui {
         }
 
     fun Context.button(value: String, shape: GradientDrawable, onClick: () -> Unit) =
-        label(value, 15f, bold = true).apply {
+        label(value, 15f, if (shape.color == null || shape.color?.defaultColor == accent) onAccent else Ui.text, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(13), dp(16), dp(13))
             clickableBackground(shape)
@@ -65,7 +66,9 @@ object Ui {
         val row = row()
         fun paint(active: Int) {
             for (i in 0 until row.childCount) {
-                row.getChildAt(i).clickableBackground(if (i == active) gradient(12) else round(chip, 12))
+                val view = row.getChildAt(i) as TextView
+                view.clickableBackground(if (i == active) gradient(12) else round(chip, 12))
+                view.setTextColor(if (i == active) onAccent else Ui.text)
             }
         }
         options.forEachIndexed { index, name ->
@@ -78,5 +81,14 @@ object Ui {
         }
         paint(selected)
         return row
+    }
+
+    /** Status bar terang dengan ikon gelap. */
+    @Suppress("DEPRECATION")
+    fun android.view.Window.lightBars() {
+        statusBarColor = background
+        navigationBarColor = card
+        decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     }
 }

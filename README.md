@@ -18,5 +18,9 @@ unduh artifact `AllCompress-apk`. Build pertama lama karena semua library native
 - Video keluar: MP4 (H.264 + AAC).
 - Belum: MNG, BRAW, EPS tanpa pratinjau TIFF, AI non-PDF. MOI hanya metadata (bukan video). DIB tanpa header file, R3D, dan sebagian RAW langka tergantung dukungan library.
 
+## Resolusi dan preview
+Preset video dan foto, rasio 16:9 / 4:3 / 1:1 / 9:16 / 3:2, custom (ukuran, persen, batas maksimum/minimum), dan mode Auto
+(termasuk target ukuran dan bitrate). Preview langsung: foto hasil jadi, video cuplikan 3 detik.
+
 ## Lisensi
 FFmpeg di sini dibangun dengan x264 (GPL), jadi APK yang disebarkan harus mengikuti GPL.
