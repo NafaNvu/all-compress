@@ -36,7 +36,13 @@
         "x264",
         "zlib",
         "dav1d",
-        "webp"
+        "webp",
+        "x265",
+        "vpx",
+        "aom",
+        "mp3lame",
+        "opus",
+        "vorbis"
       ]
     },
     "jxrlib"

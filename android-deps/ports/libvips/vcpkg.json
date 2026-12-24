@@ -96,7 +96,8 @@
           "default-features": false,
           "features": [
             "aom",
-            "libde265"
+            "libde265",
+            "hevc"
           ]
         }
       ]
