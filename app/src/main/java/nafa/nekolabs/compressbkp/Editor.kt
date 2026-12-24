@@ -134,7 +134,7 @@ private class Editor(
                 val copy = Engine.copy(activity, file, session)
                 val prepared = Engine.prepare(file, copy, session)
                 if (video) {
-                    val v = Engine.call(activity, file, prepared, session, NativeEngine.INFO, settings) { !closed }
+                    val v = Engine.call(activity, file, prepared, session, NativeEngine.INFO, settings, { !closed })
                         .split(',')
                     sourceWidth = v[0].toInt()
                     sourceHeight = v[1].toInt()
@@ -187,7 +187,7 @@ private class Editor(
             val dir = File(session, "out$token").apply { mkdirs() }
             val result = runCatching {
                 val mode = if (video) NativeEngine.SAMPLE_VIDEO else NativeEngine.IMAGE
-                val path = Engine.call(activity, file, source, dir, mode, current) { alive(token) }
+                val path = Engine.call(activity, file, source, dir, mode, current, { alive(token) })
                 File(path) to describe(File(path))
             }
             main.post {
